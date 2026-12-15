@@ -20,7 +20,13 @@ import (
 	"context"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -33,7 +39,8 @@ const tenantFinalizer = "platform.tenant-operator.codesbysagar.com/finalizer"
 // TenantReconciler reconciles a Tenant object
 type TenantReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme   *runtime.Scheme
+	Recorder record.EventRecorder
 }
 
 // +kubebuilder:rbac:groups=platform.tenant-operator.codesbysagar.com,resources=tenants,verbs=get;list;watch;create;update;patch;delete
@@ -68,7 +75,9 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		}
 	} else {
 		if controllerutil.ContainsFinalizer(&tenant, tenantFinalizer) {
+			r.emitEvent(&tenant, corev1.EventTypeNormal, "CleanupStarted", "Cleaning up tenant namespace and resources")
 			if err := r.cleanupTenant(ctx, &tenant); err != nil {
+				r.emitEvent(&tenant, corev1.EventTypeWarning, "CleanupFailed", err.Error())
 				return ctrl.Result{}, err
 			}
 			controllerutil.RemoveFinalizer(&tenant, tenantFinalizer)
@@ -79,33 +88,16 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{}, nil
 	}
 
-	if err := r.reconcileNamespace(ctx, &tenant); err != nil {
+	if err := r.reconcileResources(ctx, &tenant); err != nil {
+		r.emitEvent(&tenant, corev1.EventTypeWarning, "ReconcileFailed", err.Error())
+		_ = r.updateStatus(ctx, &tenant, false, "ReconcileFailed", err.Error())
 		return ctrl.Result{}, err
 	}
 
-	if err := r.reconcileResourceQuota(ctx, &tenant); err != nil {
+	if err := r.updateStatus(ctx, &tenant, true, "Reconciled", "All tenant resources are provisioned and healthy"); err != nil {
 		return ctrl.Result{}, err
 	}
-
-	if err := r.reconcileLimitRange(ctx, &tenant); err != nil {
-		return ctrl.Result{}, err
-	}
-
-	if err := r.reconcileNetworkPolicy(ctx, &tenant); err != nil {
-		return ctrl.Result{}, err
-	}
-
-	if err := r.reconcileRoleBinding(ctx, &tenant); err != nil {
-		return ctrl.Result{}, err
-	}
-
-	if tenant.Status.Namespace != tenant.Name || tenant.Status.ObservedGeneration != tenant.Generation {
-		tenant.Status.Namespace = tenant.Name
-		tenant.Status.ObservedGeneration = tenant.Generation
-		if err := r.Status().Update(ctx, &tenant); err != nil {
-			return ctrl.Result{}, err
-		}
-	}
+	r.emitEvent(&tenant, corev1.EventTypeNormal, "Reconciled", "Tenant resources reconciled successfully")
 
 	return ctrl.Result{}, nil
 }
@@ -117,6 +109,69 @@ func (r *TenantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Namespace{}).
 		Owns(&corev1.ResourceQuota{}).
 		Owns(&corev1.LimitRange{}).
+		Owns(&networkingv1.NetworkPolicy{}).
+		Owns(&rbacv1.RoleBinding{}).
 		Named("tenant").
 		Complete(r)
+}
+
+func (r *TenantReconciler) emitEvent(tenant *platformv1alpha1.Tenant, eventType, reason, message string) {
+	if r.Recorder != nil {
+		r.Recorder.Event(tenant, eventType, reason, message)
+	}
+}
+
+func (r *TenantReconciler) updateStatus(ctx context.Context, tenant *platformv1alpha1.Tenant, ready bool, reason, message string) error {
+	oldStatus := tenant.Status.DeepCopy()
+
+	tenant.Status.Namespace = tenant.Name
+	tenant.Status.ObservedGeneration = tenant.Generation
+
+	readyStatus := metav1.ConditionFalse
+	degradedStatus := metav1.ConditionTrue
+	degradedReason := reason
+	degradedMsg := message
+
+	if ready {
+		readyStatus = metav1.ConditionTrue
+		degradedStatus = metav1.ConditionFalse
+		degradedReason = "Healthy"
+		degradedMsg = "No errors detected"
+	}
+
+	apimeta.SetStatusCondition(&tenant.Status.Conditions, metav1.Condition{
+		Type:               "Ready",
+		Status:             readyStatus,
+		ObservedGeneration: tenant.Generation,
+		Reason:             reason,
+		Message:            message,
+	})
+	apimeta.SetStatusCondition(&tenant.Status.Conditions, metav1.Condition{
+		Type:               "Degraded",
+		Status:             degradedStatus,
+		ObservedGeneration: tenant.Generation,
+		Reason:             degradedReason,
+		Message:            degradedMsg,
+	})
+
+	if equality.Semantic.DeepEqual(oldStatus, &tenant.Status) {
+		return nil
+	}
+	return r.Status().Update(ctx, tenant)
+}
+
+func (r *TenantReconciler) reconcileResources(ctx context.Context, tenant *platformv1alpha1.Tenant) error {
+	if err := r.reconcileNamespace(ctx, tenant); err != nil {
+		return err
+	}
+	if err := r.reconcileResourceQuota(ctx, tenant); err != nil {
+		return err
+	}
+	if err := r.reconcileLimitRange(ctx, tenant); err != nil {
+		return err
+	}
+	if err := r.reconcileNetworkPolicy(ctx, tenant); err != nil {
+		return err
+	}
+	return r.reconcileRoleBinding(ctx, tenant)
 }
