@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -60,6 +61,11 @@ type TenantReconciler struct {
 // For more details, check Reconcile and its Result here:
 // - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.25.0/pkg/reconcile
 func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	start := time.Now()
+	defer func() {
+		reconcileDurationSeconds.Observe(float64(time.Since(start).Seconds()))
+	}()
+	defer r.refreshTenantsGauge(ctx)
 	var tenant platformv1alpha1.Tenant
 	if err := r.Get(ctx, req.NamespacedName, &tenant); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -78,6 +84,7 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			r.emitEvent(&tenant, corev1.EventTypeNormal, "CleanupStarted", "Cleaning up tenant namespace and resources")
 			if err := r.cleanupTenant(ctx, &tenant); err != nil {
 				r.emitEvent(&tenant, corev1.EventTypeWarning, "CleanupFailed", err.Error())
+				reconcileErrorsTotal.WithLabelValues("cleanup").Inc()
 				return ctrl.Result{}, err
 			}
 			controllerutil.RemoveFinalizer(&tenant, tenantFinalizer)
@@ -91,10 +98,12 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if err := r.reconcileResources(ctx, &tenant); err != nil {
 		r.emitEvent(&tenant, corev1.EventTypeWarning, "ReconcileFailed", err.Error())
 		_ = r.updateStatus(ctx, &tenant, false, "ReconcileFailed", err.Error())
+		reconcileErrorsTotal.WithLabelValues("resources").Inc()
 		return ctrl.Result{}, err
 	}
 
 	if err := r.updateStatus(ctx, &tenant, true, "Reconciled", "All tenant resources are provisioned and healthy"); err != nil {
+		reconcileErrorsTotal.WithLabelValues("status").Inc()
 		return ctrl.Result{}, err
 	}
 	r.emitEvent(&tenant, corev1.EventTypeNormal, "Reconciled", "Tenant resources reconciled successfully")
@@ -174,4 +183,11 @@ func (r *TenantReconciler) reconcileResources(ctx context.Context, tenant *platf
 		return err
 	}
 	return r.reconcileRoleBinding(ctx, tenant)
+}
+
+func (r *TenantReconciler) refreshTenantsGauge(ctx context.Context) {
+	var list platformv1alpha1.TenantList
+	if err := r.List(ctx, &list); err == nil {
+		tenantsTotal.Set(float64(len(list.Items)))
+	}
 }
