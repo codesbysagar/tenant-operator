@@ -232,3 +232,17 @@ func (r *TenantReconciler) reconcileRoleBinding(ctx context.Context, tenant *pla
 	}
 	return nil
 }
+
+func (r *TenantReconciler) cleanupTenant(ctx context.Context, tenant *platformv1alpha1.Tenant) error {
+	log := logf.FromContext(ctx)
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: tenant.Name,
+		},
+	}
+	if err := r.Delete(ctx, ns); client.IgnoreNotFound(err) != nil {
+		return err
+	}
+	log.Info("Cleaned up tenant resources", "namespace", tenant.Name)
+	return nil
+}
