@@ -1,0 +1,6 @@
+apiVersion: v2
+name: tenant-operator
+description: Kubernetes operator for multi-tenant Namespace-as-a-Service provisioning
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

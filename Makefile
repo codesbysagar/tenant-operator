@@ -259,3 +259,7 @@ endef
 define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
+
+.PHONY: helm-lint
+helm-lint: ## Lint the Helm chart.
+		helm lint charts/tenant-operator

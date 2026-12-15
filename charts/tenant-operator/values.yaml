@@ -1,0 +1,21 @@
+replicaCount: 1
+
+image:
+  repository: tenant-operator
+  tag: v0.1.0
+  pullPolicy: IfNotPresent
+
+leaderElection:
+  enabled: true
+
+metrics:
+  enabled: true
+  port: 8080
+
+resources:
+  limits:
+    cpu: 200m
+    memory: 128Mi
+  requests:
+    cpu: 50m
+    memory: 64Mi
