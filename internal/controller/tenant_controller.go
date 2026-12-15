@@ -20,12 +20,9 @@ import (
 	"context"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	platformv1alpha1 "github.com/codesbysagar/tenant-operator/api/v1alpha1"
 )
@@ -50,35 +47,25 @@ type TenantReconciler struct {
 // For more details, check Reconcile and its Result here:
 // - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.25.0/pkg/reconcile
 func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	log := logf.FromContext(ctx)
-
 	var tenant platformv1alpha1.Tenant
 	if err := r.Get(ctx, req.NamespacedName, &tenant); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	ns := &corev1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: tenant.Name,
-		},
-	}
-
-	op, err := controllerutil.CreateOrUpdate(ctx, r.Client, ns, func() error {
-		if ns.Labels == nil {
-			ns.Labels = make(map[string]string)
-		}
-		ns.Labels["platform.tenant-operator.codesbysagar.com/tenant"] = tenant.Name
-		return controllerutil.SetControllerReference(&tenant, ns, r.Scheme)
-	})
-	if err != nil {
+	if err := r.reconcileNamespace(ctx, &tenant); err != nil {
 		return ctrl.Result{}, err
 	}
-	if op != controllerutil.OperationResultNone {
-		log.Info("Reconciled Namespace", "namespace", ns.Name, "operation", op)
+
+	if err := r.reconcileResourceQuota(ctx, &tenant); err != nil {
+		return ctrl.Result{}, err
 	}
 
-	if tenant.Status.Namespace != ns.Name || tenant.Status.ObservedGeneration != tenant.Generation {
-		tenant.Status.Namespace = ns.Name
+	if err := r.reconcileLimitRange(ctx, &tenant); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if tenant.Status.Namespace != tenant.Name || tenant.Status.ObservedGeneration != tenant.Generation {
+		tenant.Status.Namespace = tenant.Name
 		tenant.Status.ObservedGeneration = tenant.Generation
 		if err := r.Status().Update(ctx, &tenant); err != nil {
 			return ctrl.Result{}, err
@@ -93,6 +80,8 @@ func (r *TenantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&platformv1alpha1.Tenant{}).
 		Owns(&corev1.Namespace{}).
+		Owns(&corev1.ResourceQuota{}).
+		Owns(&corev1.LimitRange{}).
 		Named("tenant").
 		Complete(r)
 }

@@ -4,29 +4,29 @@ kind: ClusterRole
 metadata:
   name: manager-role
 rules:
-  - apiGroups:
-      - platform.tenant-operator.codesbysagar.com
-    resources:
-      - tenants
-    verbs:
-      - create
-      - delete
-      - get
-      - list
-      - patch
-      - update
-      - watch
-  - apiGroups:
-      - platform.tenant-operator.codesbysagar.com
-    resources:
-      - tenants/finalizers
-    verbs:
-      - update
-  - apiGroups:
-      - platform.tenant-operator.codesbysagar.com
-    resources:
-      - tenants/status
-    verbs:
-      - get
-      - patch
-      - update
+- apiGroups:
+  - platform.tenant-operator.codesbysagar.com
+  resources:
+  - tenants
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - platform.tenant-operator.codesbysagar.com
+  resources:
+  - tenants/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - platform.tenant-operator.codesbysagar.com
+  resources:
+  - tenants/status
+  verbs:
+  - get
+  - patch
+  - update
