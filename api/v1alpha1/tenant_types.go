@@ -17,6 +17,7 @@ limitations under the License.
 package v1alpha1
 
 import (
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -24,35 +25,48 @@ import (
 // EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
-// TenantSpec defines the desired state of Tenant
-type TenantSpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
+// TenantQuota defines compute and object limits for a tenant namespace.
+type TenantQuota struct {
+	// CPU limit for the tenant namespace (e.g. "4", "500m").
+	// +kubebuilder:validation:Required
+	CPU resource.Quantity `json:"cpu"`
 
-	// foo is an example field of Tenant. Edit tenant_types.go to remove/update
+	// Memory limit for the tenant namespace (e.g. "8Gi", "512Mi").
+	// +kubebuilder:validation:Required
+	Memory resource.Quantity `json:"memory"`
+
+	// Maximum number of pods allowed in the tenant namespace.
+	// +kubebuilder:validation:Minimum=1
+	Pods int32 `json:"pods"`
+}
+
+// TenantSpec defines the desired state of Tenant.
+type TenantSpec struct {
+	// List of Kubernetes user/group subjects granted admin access via RoleBinding.
+	// +kubebuilder:validation:MinItems=1
+	Owners []string `json:"owners"`
+
+	// Compute and object quota enforced on the tenant namespace.
+	// +kubebuilder:validation:Required
+	Quota TenantQuota `json:"quota"`
+
+	// When true, creates a default-deny ingress/egress NetworkPolicy allowing same-namespace traffic.
+	// +kubebuilder:default=true
 	// +optional
-	Foo *string `json:"foo,omitempty"`
+	NetworkIsolation bool `json:"networkIsolation,omitempty"`
 }
 
 // TenantStatus defines the observed state of Tenant.
 type TenantStatus struct {
-	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
+	// Name of the provisioned Namespace.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 
-	// For Kubernetes API conventions, see:
-	// https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
+	// Last spec generation processed by the controller.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
-	// conditions represent the current state of the Tenant resource.
-	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
-	//
-	// Standard condition types include:
-	// - "Available": the resource is fully functional
-	// - "Progressing": the resource is being created or updated
-	// - "Degraded": the resource failed to reach or maintain its desired state
-	//
-	// The status of each condition is one of True, False, or Unknown.
+	// Standard Kubernetes conditions (Ready, Degraded).
 	// +listType=map
 	// +listMapKey=type
 	// +optional
