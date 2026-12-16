@@ -27,3 +27,6 @@ jobs:
         run: |
           go mod tidy
           make test
+
+      - name: Build Docker image
+        run: make docker-build IMG=tenant-operator:ci
