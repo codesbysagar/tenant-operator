@@ -81,4 +81,4 @@ make test        # Run table-driven unit tests + envtest integration suite
 
 ## License
 
-Apache License 2.0 — see [LICENSE](https://www.google.com/search?q=LICENSE).
+Apache License 2.0 — see [LICENSE]([https://www.google.com/search?q=LICENSE](https://github.com/codesbysagar/tenant-operator/tree/main?tab=Apache-2.0-1-ov-file)).
